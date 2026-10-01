@@ -1,0 +1,18 @@
+[Unit]
+Description=Post the daily digest to Discord (morning)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=pi
+WorkingDirectory=/home/pi/cho-feedly
+EnvironmentFile=-/home/pi/cho-feedly/.env
+ExecStart=/home/pi/cho-feedly/.venv/bin/python notify.py digest --slot morning
+
+# 保存済みのファイルを読んで送るだけなので数秒で終わる。
+# Discord のレート制限で待たされても余るように取ってある
+TimeoutStartSec=180
+
+StandardOutput=journal
+StandardError=journal

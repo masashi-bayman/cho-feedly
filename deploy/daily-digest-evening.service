@@ -1,0 +1,20 @@
+[Unit]
+Description=Post a short digest reminder to Discord (evening)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=pi
+WorkingDirectory=/home/pi/cho-feedly
+EnvironmentFile=-/home/pi/cho-feedly/.env
+# 夜は本文を繰り返さず、件数と入口だけの短い案内にしている。
+# 夜も本文を流したいときは reminder を digest に変える（--slot は evening のまま）
+ExecStart=/home/pi/cho-feedly/.venv/bin/python notify.py reminder --slot evening
+
+# 保存済みのファイルを読んで送るだけなので数秒で終わる。
+# Discord のレート制限で待たされても余るように取ってある
+TimeoutStartSec=180
+
+StandardOutput=journal
+StandardError=journal

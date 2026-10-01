@@ -1,5 +1,5 @@
 [Unit]
-Description=Run daily digest every morning at 06:00 JST
+Description=Collect the daily digest at 06:00 JST (no Discord post)
 
 [Timer]
 OnCalendar=*-*-* 06:00:00

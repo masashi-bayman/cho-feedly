@@ -3,9 +3,14 @@
 毎朝の収集から配信までを通しで実行する。systemd timer から呼ばれる本体。
 
 使い方:
-    python3 run_daily.py                            # 収集して配信する（本番）
+    python3 run_daily.py                            # 収集して配信する
+    python3 run_daily.py --no-discord               # 収集とサイト更新だけ（本番の 06:00）
     python3 run_daily.py --dry-run                  # 収集するが送信しない
     python3 run_daily.py --fixtures tests/fixtures --dry-run   # 通信も送信もしない
+
+本番では 06:00 に --no-discord で収集だけ済ませ、Discord への送信は
+notify.py が起きている時間（08:30 / 19:30）に行う。06:00 に鳴らすと
+寝ているので気付かないため。
 
 処理の順序:
     1. .env を読む
@@ -39,9 +44,8 @@ import argparse
 import json
 import logging
 import os
-import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
@@ -55,39 +59,13 @@ from collectors import feeds, market  # noqa: E402
 from curator import llm as curator  # noqa: E402
 from envfile import load_dotenv  # noqa: E402
 from publishers import discord as discord_publisher  # noqa: E402
+from runtime import JST, WEBHOOK_MASK, WEBHOOK_RE, setup_logging, write_json_atomic  # noqa: E402,F401
 
 LOG = logging.getLogger("run_daily")
-
-JST = timezone(timedelta(hours=9), "JST")
 
 DEFAULT_ENV_PATH = REPO_ROOT / ".env"
 DIGEST_PATH = REPO_ROOT / "data" / "digest.json"
 ARCHIVE_DIR = REPO_ROOT / "data" / "archive"
-
-# ログに混入した Webhook URL を伏せるための保険
-WEBHOOK_RE = re.compile(r"https://(?:\w+\.)?discord(?:app)?\.com/api/webhooks/\S+", re.IGNORECASE)
-WEBHOOK_MASK = "https://discord.com/api/webhooks/***"
-
-
-# ---------------------------------------------------------------------------
-# 秘匿情報
-# ---------------------------------------------------------------------------
-class RedactSecrets(logging.Filter):
-    """ログに Webhook URL が混ざっていたら伏せ字にする。
-
-    そもそも出力しない作りにしているが、journalctl は残り続けるので
-    最後の砦として全レコードを通す。
-    """
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        try:
-            message = record.getMessage()
-        except Exception:
-            return True
-        if WEBHOOK_RE.search(message):
-            record.msg = WEBHOOK_RE.sub(WEBHOOK_MASK, message)
-            record.args = ()
-        return True
 
 
 # ---------------------------------------------------------------------------
@@ -160,25 +138,14 @@ def render_site(digest: dict[str, Any], dry_run: bool) -> bool:
     return True
 
 
-def write_json_atomic(path: Path, data: dict[str, Any]) -> None:
-    """途中で落ちても壊れたファイルを残さないよう、書いてから差し替える。
-
-    PWA 側が同じファイルを読むため、半端な JSON を見せない。
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    with temporary.open("w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-        f.write("\n")
-    temporary.replace(path)
-
-
 # ---------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="収集から Discord 配信までを通しで実行します")
     parser.add_argument("--dry-run", action="store_true", help="収集はするが送信しない。ファイルも書かない")
     parser.add_argument("--fixtures", metavar="DIR", help="保存済みの応答から収集する（通信しない）")
     parser.add_argument("--no-curate", action="store_true", help="ローカル LLM による選別を行わない")
+    parser.add_argument("--no-discord", action="store_true",
+                        help="Discord へは送らない（収集・保存・サイト更新まで）。送信は notify.py が行う")
     parser.add_argument("--generated-at", metavar="ISO8601", help="基準時刻（既定: 現在時刻）")
     parser.add_argument("--env", default=str(DEFAULT_ENV_PATH), help=".env のパス")
     parser.add_argument(
@@ -190,14 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="debug ログまで出す")
     args = parser.parse_args(argv)
 
-    # journald が時刻を付けるので、こちらでは付けない
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(levelname)s %(name)s: %(message)s",
-        stream=sys.stderr,
-    )
-    for handler in logging.getLogger().handlers:
-        handler.addFilter(RedactSecrets())
+    setup_logging(args.verbose)
 
     if args.generated_at:
         try:
@@ -242,6 +202,11 @@ def main(argv: list[str] | None = None) -> int:
     # 届いた時点で既に存在しているよう配信より前に行う。
     # ここが失敗しても Discord への配信は続ける（片方だけでも届いた方がよい）
     render_site(digest, dry_run=args.dry_run)
+
+    if args.no_discord:
+        LOG.info("--no-discord のため Discord には送りません（notify.py が後で送ります）: %s",
+                 summarize(digest))
+        return 0
 
     options = discord_publisher.Options(max_items=args.max_items, dry_run=args.dry_run)
     payload = discord_publisher.build_payload(digest, options)

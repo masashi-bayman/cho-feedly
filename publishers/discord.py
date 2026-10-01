@@ -233,6 +233,44 @@ def build_payload(digest: dict[str, Any], opts: Options) -> dict[str, Any]:
     }
 
 
+WEEKDAYS_JA = "月火水木金土日"
+
+
+def build_reminder_payload(digest: dict[str, Any]) -> dict[str, Any]:
+    """夜に送る短い案内。
+
+    本文は朝に送ってあるので繰り返さない。同じ本文を 1 日 2 回流すと、
+    チャンネルに同じ内容が 2 つずつ並ぶため。件数と入口だけを出す。
+    """
+    generated_at = digest.get("generated_at")
+    try:
+        when = datetime.fromisoformat(generated_at)
+        header_date = f"{when:%m/%d} ({WEEKDAYS_JA[when.weekday()]})"
+    except (TypeError, ValueError):
+        header_date = str(generated_at or "")
+
+    counts = [
+        f"{section.get('emoji', '')} {section.get('title', section.get('id', ''))} "
+        f"{len(section.get('items') or [])}".strip()
+        for section in digest.get("sections", [])
+        if section.get("items")
+    ]
+
+    lines = [f"## 🔔 今日のダイジェスト  {header_date}"]
+    if digest.get("digest_url"):
+        lines.append(f"まだ見ていなければ → {digest['digest_url']}")
+    else:
+        lines.append("まだ見ていなければ、朝のメッセージをさかのぼってください")
+    if counts:
+        lines.append(" ・ ".join(counts))
+
+    return {
+        "content": truncate("\n".join(lines), MAX_CONTENT),
+        "embeds": [],
+        "allowed_mentions": {"parse": []},
+    }
+
+
 # ---------------------------------------------------------------------------
 # 送信
 # ---------------------------------------------------------------------------

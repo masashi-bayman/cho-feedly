@@ -25,9 +25,47 @@ chmod 600 .env     # 他ユーザーから読めないようにする
 ここまで通ったらタイマーに載せる。
 
 ```bash
-sudo cp deploy/daily-digest.service deploy/daily-digest.timer /etc/systemd/system/
+sudo cp deploy/daily-digest*.service deploy/daily-digest*.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now daily-digest.timer
+sudo systemctl enable --now daily-digest.timer daily-digest-morning.timer daily-digest-evening.timer
+```
+
+タイマーは 3 つある。
+
+| タイマー | 時刻 | やること |
+|---|---|---|
+| `daily-digest.timer` | 06:00 | 収集・選別・保存・サイト更新。**Discord には送らない** |
+| `daily-digest-morning.timer` | 08:30 | 保存済みの本文を Discord に送る |
+| `daily-digest-evening.timer` | 19:30 | 件数とリンクだけの短い案内を送る |
+
+収集と通知を分けているのは、06:00 に鳴らしても寝ていて気付かないため。
+
+通知側（`notify.py`）は次の場合に送らない。
+
+- `data/digest.json` が今日の分でない（朝の収集が失敗した、まだ終わっていない）。
+  昨日の分を送り直さないため。この場合は終了コード 1 になり `journalctl` に理由が残る
+- 同じ枠で今日すでに送ってある。Pi の再起動などで二重に送らないため。
+  記録は `data/notify_state.json`
+
+### 通知の時刻を変える
+
+`deploy/daily-digest-morning.timer` / `daily-digest-evening.timer` の `OnCalendar` を
+書き換えて、入れ直す。
+
+```bash
+sudo cp deploy/daily-digest*.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+systemctl list-timers 'daily-digest*'   # 次回の時刻を確認
+```
+
+夜も本文を流したいときは `deploy/daily-digest-evening.service` の
+`notify.py reminder` を `notify.py digest` に変える（`--slot evening` はそのまま）。
+
+### 手で送り直す
+
+```bash
+.venv/bin/python notify.py digest --slot morning --dry-run   # 中身の確認
+.venv/bin/python notify.py digest --slot morning --force     # 送信済みでも送る
 ```
 
 `User=pi` と `/home/pi/cho-feedly` を前提にしている。ユーザー名や置き場所が
@@ -49,7 +87,7 @@ git pull
 更新されない。入れ直しが要る。
 
 ```bash
-sudo cp deploy/daily-digest.service deploy/daily-digest.timer /etc/systemd/system/
+sudo cp deploy/daily-digest*.service deploy/daily-digest*.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 systemctl cat daily-digest.service | grep TimeoutStartSec   # 反映を確認
 ```
@@ -71,9 +109,11 @@ systemctl cat daily-digest.service | grep TimeoutStartSec   # 反映を確認
 ## 確認
 
 ```bash
-systemctl list-timers daily-digest.timer   # 次回実行予定
-sudo systemctl start daily-digest.service  # 即時実行（実際に Discord へ送る）
-journalctl -u daily-digest.service -n 50   # ログ確認
+systemctl list-timers 'daily-digest*'            # 3 つのタイマーの次回実行予定
+sudo systemctl start daily-digest.service         # 収集だけ即時実行（Discord には送らない）
+sudo systemctl start daily-digest-morning.service # 本文を即時送信（今日すでに送っていれば送らない）
+journalctl -u daily-digest.service -n 50          # 収集のログ
+journalctl -u 'daily-digest-*' -n 50              # 通知のログ
 ```
 
 ## 終了コードの読み方

@@ -6,6 +6,7 @@
 # 生成物
 data/digest.json
 data/archive/
+data/notify_state.json
 *.log
 
 # Python

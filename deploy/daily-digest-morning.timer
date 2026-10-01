@@ -1,0 +1,12 @@
+[Unit]
+Description=Post the daily digest at 08:30 JST
+
+[Timer]
+# 時刻を変えるときはここを書き換えて、/etc/systemd/system/ へ入れ直す
+OnCalendar=*-*-* 08:30:00
+# 08:30 に電源が落ちていたら、起動後に追いかけて送る。
+# 今日の分でなければ notify.py が送らないので、古い分が飛ぶことはない
+Persistent=true
+
+[Install]
+WantedBy=timers.target

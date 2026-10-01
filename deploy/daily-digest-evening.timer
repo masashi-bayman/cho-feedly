@@ -1,0 +1,11 @@
+[Unit]
+Description=Post a short digest reminder at 19:30 JST
+
+[Timer]
+# 時刻を変えるときはここを書き換えて、/etc/systemd/system/ へ入れ直す
+OnCalendar=*-*-* 19:30:00
+# 夜の案内は逃したら送らない。深夜に起動した直後に鳴っても困るため
+Persistent=false
+
+[Install]
+WantedBy=timers.target

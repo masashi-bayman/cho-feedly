@@ -8,7 +8,9 @@ Type=oneshot
 User=pi
 WorkingDirectory=/home/pi/cho-feedly
 EnvironmentFile=-/home/pi/cho-feedly/.env
-ExecStart=/home/pi/cho-feedly/.venv/bin/python run_daily.py
+# 06:00 は収集・保存・サイト更新まで。Discord へは送らない（寝ているので）。
+# 送信は daily-digest-morning / daily-digest-evening のタイマーが行う
+ExecStart=/home/pi/cho-feedly/.venv/bin/python run_daily.py --no-discord
 
 # 起動直後は名前解決が不安定なことがあるため少し待つ
 ExecStartPre=/bin/sleep 15
