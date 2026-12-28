@@ -220,8 +220,9 @@ def build_payload(digest: dict[str, Any], opts: Options) -> dict[str, Any]:
 
         size = embed_char_count(embed)
         if running_total + size > MAX_TOTAL_EMBED_CHARS:
-            # 上限を超えるセクションは切り捨てる（400 で全滅させない）
-            break
+            # 上限を超えるセクションだけ飛ばす（400 で全滅させない）。後ろの短いセクションは載せる
+            print(f"[warn] 文字数の上限を超えるため省略: {embed['title']}", file=sys.stderr)
+            continue
         embeds.append(embed)
         running_total += size
 
